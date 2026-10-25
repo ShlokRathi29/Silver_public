@@ -2,12 +2,21 @@ import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, NavLink, Route, Routes, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import type { Creator, Product } from './types';
 import { isSupabaseConfigured, supabase } from './lib/supabase';
+import FeedbackPage from './FeedbackPage';
 import './style.css';
 
 const PAGE_SIZE = 20;
 const SEARCH_LIMIT = 12;
 type PageState = 'loading' | 'ready' | 'error' | 'unconfigured' | 'missing';
-type CreatorGear = { product_id: string; products: { id: string; name: string; slug: string } | null };
+type CreatorGear = {
+  product_id: string;
+  verification_status: string | null;
+  source_id: string | null;
+  last_verified_at: string | null;
+  products: { id: string; name: string; slug: string } | null;
+};
+type PublicAffiliateLink = { id: string; product_id: string; retailer_id: string; affiliate_url: string; retailer_name: string };
+type AffiliateState = 'loading' | 'ready' | 'error';
 type PageResult<T> = { rows: T[]; total: number };
 
 function escapeLikeTerm(value: string) {
@@ -170,14 +179,66 @@ const loadCreator = async (slug: string): Promise<Creator | null> => {
 };
 const loadCreatorGear = async (creatorId: string): Promise<CreatorGear[]> => {
   if (!supabase) return [];
-  const { data: associations, error: associationError } = await supabase.from('creator_gear').select('product_id').eq('creator_id', creatorId).eq('status', 'active');
+  const { data: associations, error: associationError } = await supabase.from('creator_gear').select('product_id,verification_status,source_id,last_verified_at').eq('creator_id', creatorId).eq('status', 'active');
   if (associationError) throw associationError;
   const productIds = [...new Set((associations ?? []).map((row) => row.product_id as string))];
   if (!productIds.length) return [];
   const { data: products, error: productError } = await supabase.from('products').select('id,name,slug').in('id', productIds).eq('status', 'published').order('name');
   if (productError) throw productError;
-  return (products ?? []).map((product) => ({ product_id: product.id, products: product }));
+  const evidenceByProduct = new Map((associations ?? []).map((row) => [row.product_id as string, row]));
+  return (products ?? []).map((product) => {
+    const evidence = evidenceByProduct.get(product.id);
+    return {
+      product_id: product.id,
+      verification_status: typeof evidence?.verification_status === 'string' ? evidence.verification_status : null,
+      source_id: typeof evidence?.source_id === 'string' ? evidence.source_id : null,
+      last_verified_at: typeof evidence?.last_verified_at === 'string' ? evidence.last_verified_at : null,
+      products: product,
+    };
+  });
 };
+const loadPublicAffiliateLinks = async (productIds: string[]): Promise<Record<string, PublicAffiliateLink[]>> => {
+  if (!supabase || productIds.length === 0) return {};
+  const { data: rows, error } = await supabase.from('affiliate_links').select('id,product_id,retailer_id,affiliate_url').in('product_id', productIds).eq('status', 'active');
+  if (error) throw error;
+  const retailerIds = [...new Set((rows ?? []).map((row) => row.retailer_id as string))];
+  const { data: retailers, error: retailerError } = retailerIds.length
+    ? await supabase.from('retailers').select('id,name').in('id', retailerIds)
+    : { data: [], error: null };
+  if (retailerError) throw retailerError;
+  const retailerNames = new Map((retailers ?? []).map((retailer) => [retailer.id as string, retailer.name as string]));
+  return (rows ?? []).reduce<Record<string, PublicAffiliateLink[]>>((result, row) => {
+    const productId = row.product_id as string;
+    const link: PublicAffiliateLink = {
+      id: row.id as string,
+      product_id: productId,
+      retailer_id: row.retailer_id as string,
+      affiliate_url: row.affiliate_url as string,
+      retailer_name: retailerNames.get(row.retailer_id as string) || 'Retailer',
+    };
+    result[productId] = [...(result[productId] ?? []), link];
+    return result;
+  }, {});
+};
+const safeAffiliateHref = (value: string) => {
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' && !url.username && !url.password ? url.href : null;
+  } catch {
+    return null;
+  }
+};
+function AffiliateLinks({ links, productName }: { links: PublicAffiliateLink[]; productName: string }) {
+  const safeLinks = links.map((link) => ({ ...link, href: safeAffiliateHref(link.affiliate_url) })).filter((link) => link.href);
+  if (!safeLinks.length) return null;
+  return <div className="affiliate-links">{safeLinks.map((link) => <a key={link.id} className="button secondary" href={link.href!} target="_blank" rel="sponsored nofollow noopener noreferrer" aria-label={`Buy ${productName} at ${link.retailer_name}`}>Buy at {link.retailer_name}</a>)}</div>;
+}
+function GearEvidence({ row }: { row: CreatorGear }) {
+  const date = row.last_verified_at ? new Date(row.last_verified_at) : null;
+  const formattedDate = date && !Number.isNaN(date.getTime()) ? date.toLocaleDateString() : null;
+  if (!row.verification_status && !row.source_id && !formattedDate) return null;
+  return <p className="gear-evidence">{row.verification_status && <span>Verification: {row.verification_status.replaceAll('_', ' ')}</span>}{row.source_id && <span>Source recorded</span>}{formattedDate && <span>Last checked: {formattedDate}</span>}</p>;
+}
 const loadProduct = async (slug: string): Promise<Product | null> => {
   if (!supabase) return null;
   const { data, error } = await supabase.from('products').select('id,name,slug,description,image_url,product_type_id,product_types(name)').eq('slug', slug).eq('status', 'published').maybeSingle();
@@ -199,6 +260,8 @@ function CreatorDetail() {
   const { record: creator, state } = usePublicRecord(loadCreator);
   const [gear, setGear] = useState<CreatorGear[]>([]);
   const [gearState, setGearState] = useState<PageState>('loading');
+  const [affiliateLinks, setAffiliateLinks] = useState<Record<string, PublicAffiliateLink[]>>({});
+  const [affiliateState, setAffiliateState] = useState<AffiliateState>('loading');
   usePageMetadata(creator ? `${creator.name} | CreatorGear` : 'Creator profile | CreatorGear', creator?.bio || 'Discover the gear used by this creator.', creator ? `/creators/${creator.slug}` : undefined);
   useStructuredData('creator-structured-data', creator ? {
     '@context': 'https://schema.org',
@@ -213,13 +276,24 @@ function CreatorDetail() {
     loadCreatorGear(creator.id).then((rows) => { if (alive) { setGear(rows); setGearState('ready'); } }).catch(() => { if (alive) setGearState('error'); });
     return () => { alive = false; };
   }, [creator]);
-  return <main id="main-content" className="content"><Link className="back-link" to="/creators">← All creators</Link><LoadState state={state} />{state === 'ready' && creator && <><p className="eyebrow">CREATOR PROFILE</p><h1>{creator.name}</h1>{creator.country_name && <p className="detail-meta">{creator.country_name}</p>}{creator.follower_count != null && <p className="detail-meta">{creator.follower_count.toLocaleString()} followers</p>}{creator.bio && <p className="detail-copy">{creator.bio}</p>}<section className="related"><h2>Gear used</h2>{gearState === 'loading' && <p>Loading gear…</p>}{gearState === 'error' && <p className="notice">Gear could not be loaded.</p>}{gearState === 'ready' && (gear.length ? <div className="grid">{gear.map((row) => row.products && <article className="card" key={row.product_id}><Link to={`/products/${row.products.slug}`}><h3>{row.products.name}</h3></Link></article>)}</div> : <p>No published gear is listed for this creator.</p>)}</section></>}</main>;
+  useEffect(() => {
+    if (gearState !== 'ready') return;
+    let alive = true;
+    const productIds = gear.map((row) => row.product_id);
+    setAffiliateState('loading');
+    loadPublicAffiliateLinks(productIds).then((links) => { if (alive) { setAffiliateLinks(links); setAffiliateState('ready'); } }).catch(() => { if (alive) setAffiliateState('error'); });
+    return () => { alive = false; };
+  }, [gear, gearState]);
+  const hasSafeAffiliateLinks = Object.values(affiliateLinks).some((links) => links.some((link) => safeAffiliateHref(link.affiliate_url)));
+  return <main id="main-content" className="content"><Link className="back-link" to="/creators">← All creators</Link><LoadState state={state} />{state === 'ready' && creator && <><p className="eyebrow">CREATOR PROFILE</p><h1>{creator.name}</h1>{creator.country_name && <p className="detail-meta">{creator.country_name}</p>}{creator.follower_count != null && <p className="detail-meta">{creator.follower_count.toLocaleString()} followers</p>}{creator.bio && <p className="detail-copy">{creator.bio}</p>}<section className="related"><h2>Gear used</h2>{gearState === 'loading' && <p>Loading gear…</p>}{gearState === 'error' && <p className="notice">Gear could not be loaded.</p>}{affiliateState === 'error' && <p className="notice">Retailer links could not be loaded.</p>}{gearState === 'ready' && (gear.length ? <div className="grid">{gear.map((row) => row.products && <article className="card" key={row.product_id}><Link to={`/products/${row.products.slug}`}><h3>{row.products.name}</h3></Link><GearEvidence row={row} /><AffiliateLinks links={affiliateLinks[row.product_id] ?? []} productName={row.products.name} /></article>)}</div> : <p>No published gear is listed for this creator.</p>)}{hasSafeAffiliateLinks && <p className="affiliate-disclosure">Some links are affiliate links. CreatorGear may earn a commission from qualifying purchases.</p>}</section></>}</main>;
 }
 
 function ProductDetail() {
   const { record: product, state } = usePublicRecord(loadProduct);
   const [creators, setCreators] = useState<Creator[]>([]);
   const [creatorsState, setCreatorsState] = useState<PageState>('loading');
+  const [affiliateLinks, setAffiliateLinks] = useState<PublicAffiliateLink[]>([]);
+  const [affiliateState, setAffiliateState] = useState<AffiliateState>('loading');
   usePageMetadata(product ? `${product.name} | CreatorGear` : 'Gear details | CreatorGear', product?.description || 'Discover creators who use this gear.', product ? `/products/${product.slug}` : undefined);
   useStructuredData('product-structured-data', product ? {
     '@context': 'https://schema.org',
@@ -236,7 +310,15 @@ function ProductDetail() {
     loadProductCreators(product.id).then((rows) => { if (alive) { setCreators(rows); setCreatorsState('ready'); } }).catch(() => { if (alive) setCreatorsState('error'); });
     return () => { alive = false; };
   }, [product]);
-  return <main id="main-content" className="content"><Link className="back-link" to="/products">← All gear</Link><LoadState state={state} />{state === 'ready' && product && <><p className="eyebrow">GEAR DETAILS</p><h1>{product.name}</h1>{product.product_types?.name && <p className="detail-meta">{product.product_types.name}</p>}{product.description && <p className="detail-copy">{product.description}</p>}<section className="related"><h2>Creators using this gear</h2>{creatorsState === 'loading' && <p>Loading creators…</p>}{creatorsState === 'error' && <p className="notice">Creator listings could not be loaded.</p>}{creatorsState === 'ready' && (creators.length ? <div className="grid">{creators.map((creator) => <article className="card" key={creator.id}><Link to={`/creators/${creator.slug}`}><h3>{creator.name}</h3></Link>{creator.country_name && <p>{creator.country_name}</p>}</article>)}</div> : <p>No published creators are listed for this gear.</p>)}</section></>}</main>;
+  useEffect(() => {
+    let alive = true;
+    if (!product) return () => { alive = false; };
+    setAffiliateState('loading');
+    loadPublicAffiliateLinks([product.id]).then((result) => { if (alive) { setAffiliateLinks(result[product.id] ?? []); setAffiliateState('ready'); } }).catch(() => { if (alive) setAffiliateState('error'); });
+    return () => { alive = false; };
+  }, [product]);
+  const hasSafeAffiliateLinks = affiliateLinks.some((link) => safeAffiliateHref(link.affiliate_url));
+  return <main id="main-content" className="content"><Link className="back-link" to="/products">← All gear</Link><LoadState state={state} />{state === 'ready' && product && <><p className="eyebrow">GEAR DETAILS</p><h1>{product.name}</h1>{product.product_types?.name && <p className="detail-meta">{product.product_types.name}</p>}{product.description && <p className="detail-copy">{product.description}</p>}<section className="related"><h2>Where to buy</h2>{affiliateState === 'loading' && <p>Loading retailer links…</p>}{affiliateState === 'error' && <p className="notice">Retailer links could not be loaded.</p>}{affiliateState === 'ready' && !hasSafeAffiliateLinks && <p>No active retailer links are listed for this gear.</p>}<AffiliateLinks links={affiliateLinks} productName={product.name} />{hasSafeAffiliateLinks && <p className="affiliate-disclosure">Some links are affiliate links. CreatorGear may earn a commission from qualifying purchases.</p>}</section><section className="related"><h2>Creators using this gear</h2>{creatorsState === 'loading' && <p>Loading creators…</p>}{creatorsState === 'error' && <p className="notice">Creator listings could not be loaded.</p>}{creatorsState === 'ready' && (creators.length ? <div className="grid">{creators.map((creator) => <article className="card" key={creator.id}><Link to={`/creators/${creator.slug}`}><h3>{creator.name}</h3></Link>{creator.country_name && <p>{creator.country_name}</p>}</article>)}</div> : <p>No published creators are listed for this gear.</p>)}</section></>}</main>;
 }
 
 function NotFound() {
@@ -245,5 +327,5 @@ function NotFound() {
 }
 
 export default function App() {
-  return <><a className="skip-link" href="#main-content">Skip to content</a><SiteHeader/><Routes><Route path="/" element={<Home />} /><Route path="/search" element={<CrossSearch/>}/><Route path="/creators" element={<Directory title="Creators" path="/creators" load={loadCreators} render={(creator) => <><Link to={`/creators/${creator.slug}`}><h2>{creator.name}</h2></Link>{creator.country_name && <p>{creator.country_name}</p>}{creator.bio && <p>{creator.bio}</p>}</>} />} /><Route path="/creators/:slug" element={<CreatorDetail />} /><Route path="/products" element={<Directory title="Gear" path="/products" load={loadProducts} render={(product) => <><Link to={`/products/${product.slug}`}><h2>{product.name}</h2></Link>{product.product_types?.name && <p>{product.product_types.name}</p>}{product.description && <p>{product.description}</p>}</>} />} /><Route path="/products/:slug" element={<ProductDetail />} /><Route path="*" element={<NotFound/>} /></Routes><footer>CreatorGear · Gear discovery for curious creators</footer></>;
+  return <><a className="skip-link" href="#main-content">Skip to content</a><SiteHeader/><Routes><Route path="/" element={<Home />} /><Route path="/search" element={<CrossSearch/>}/><Route path="/feedback" element={<FeedbackPage />} /><Route path="/creators" element={<Directory title="Creators" path="/creators" load={loadCreators} render={(creator) => <><Link to={`/creators/${creator.slug}`}><h2>{creator.name}</h2></Link>{creator.country_name && <p>{creator.country_name}</p>}{creator.bio && <p>{creator.bio}</p>}</>} />} /><Route path="/creators/:slug" element={<CreatorDetail />} /><Route path="/products" element={<Directory title="Gear" path="/products" load={loadProducts} render={(product) => <><Link to={`/products/${product.slug}`}><h2>{product.name}</h2></Link>{product.product_types?.name && <p>{product.product_types.name}</p>}{product.description && <p>{product.description}</p>}</>} />} /><Route path="/products/:slug" element={<ProductDetail />} /><Route path="*" element={<NotFound/>} /></Routes><footer>CreatorGear · Gear discovery for curious creators · <Link to="/feedback">Send feedback</Link></footer></>;
 }

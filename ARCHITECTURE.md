@@ -1,6 +1,6 @@
 # CreatorGear Public Architecture
 
-**Status:** client-rendered directory and profile foundation with conditional build-time sitemap generation. Directory/profile query shapes and selected live REST fields/relationships were verified read-only on 2026-10-13. RLS policy configuration, full public-data isolation, configured sitemap URL set, production hosting, and SEO output remain unverified.
+**Status:** client-rendered directory/profile, affiliate-link UI, evidence display, and feedback-form foundation. Earlier directory query shapes were sampled against live Supabase on 2026-10-13. New affiliate/evidence fields, feedback migration, RLS policies, full public-data isolation, configured sitemap output, production hosting, and search-engine output remain unverified.
 
 ## 1. System context and boundaries
 
@@ -37,7 +37,7 @@ The admin repository documentation names these columns. Read-only live REST chec
 - `products`: `id`, `name`, `slug`, `description`, `image_url`, `product_type_id`, `status`.
 - `product_types`: includes `id` and `name` and is referenced by `products.product_type_id`.
 - `creator_gear`: documented as the creator/product association, with `creator_id`, `product_id`, verification/status fields.
-- `affiliate_links`: product and retailer associations, with URL and status fields; not queried by this application.
+- `affiliate_links`: product and retailer associations, with URL and status fields; the public app requests active links for published products and displays HTTPS destinations only. Live public access remains unverified.
 
 ```mermaid
 sequenceDiagram
@@ -55,31 +55,35 @@ The product directory/detail query requests `product_types(name)`; this relation
 
 ## 4. Public data rules and security boundary
 
-The admin UI creates new creators and products with `status: draft`, and includes a creator publish action that can publish associated active products. This is evidence of an admin workflow, not proof of all public-read rules. Queries filter creators and products to `published`; association reads filter `creator_gear.status` to `active` and then retain only published related records. This is implemented query behavior, not verified public eligibility policy. Read-only anonymous REST requests accepted the tested fields and filters and returned one row per sampled endpoint. This demonstrates effective access for those requests only; it does not establish that RLS is enabled or explain the policy/grant path. Affiliate links are not queried. Validate anonymous access and visibility rules against live RLS before release.
+The admin UI creates new creators and products with `status: draft`, and includes a creator publish action that can publish associated active products. Public queries filter creators/products to `published` and association rows to `active`, then retain published related records. The public client now requests active affiliate links for those products and creator-gear verification fields; these newer query shapes are unverified. Earlier anonymous REST samples prove effective access only for those sampled endpoints and do not establish RLS state or the policy/grant path. Validate public access, unpublished isolation, and affiliate-link visibility against live RLS before release.
 
 No public RLS policy or table grant has been independently inspected. Verify RLS enabled state, anonymous `SELECT` policies, grants, related-row visibility, and draft/unpublished isolation on every relevant live table before release. A filtered browser query cannot prevent direct API access. Never use a service-role credential in this app. No auth/session UI is present. Do not modify database schema or policies from this project without explicit scope and reviewed impact.
 
-The read-only catalog review is prepared in `supabase/audit_public_access.sql`. It reports RLS flags, policy expressions, public-schema usage, and table/column grants for creators, products, creator gear, product types, affiliate links, and retailers. It must be run by an authorized database operator; no policy changes are included.
+The read-only catalog review is prepared in `supabase/audit_public_access.sql`. It reports RLS flags, policy expressions, public-schema usage, and table/column grants for creators, products, creator gear, product types, affiliate links, retailers, and (after setup) the public-feedback table. It must be run by an authorized database operator; no policy changes are included.
 
 A read-only anonymous request for draft creator/product IDs returned zero rows for each table on 2026-10-13. This is inconclusive: the check cannot distinguish absence of draft rows from rows hidden by RLS, and it does not prove RLS is enabled.
 
 ## 5. Configuration and failures
 
-Required client configuration: `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`; `.env.example` contains blank placeholders and `.env.local` is ignored. Optional `VITE_SITE_URL` supplies the eventual public origin for canonical-link generation. Leave it unset until a real origin is chosen. Vite embeds these values in the client bundle, so only public credentials may be supplied. An absent Supabase setting is represented as a null client and directories show an unconfigured state. Request failures are caught and rendered as a generic error; empty results get a separate state. There is no retry control, telemetry, or structured error logging.
+Required client configuration: `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`; the legacy `VITE_SUPABASE_ANON_KEY` remains a compatibility fallback. `.env.example` has blank placeholders. The ignored local `.env.local` uses the supplied Supabase project URL and `VITE_SITE_URL=http://localhost:5173` for testing only. Replace the localhost origin with the bought/selected HTTPS domain before any production build or deployment; otherwise generated canonical and sitemap URLs point to localhost. Vite embeds Supabase values in the client bundle, so only public credentials may be supplied. An absent Supabase setting is represented as a null client and the form/directory display unconfigured states. Request failures are caught and rendered generically; there is no retry control, telemetry, or structured error logging.
 
 ## 6. SEO, rendering, performance, deployment
 
-The site is client-rendered and built as static assets by Vite. The app sets route-specific document titles and descriptions in the browser; these are not server-rendered. When `VITE_SITE_URL` is configured, it also generates canonical links for supported routes. Loaded creator and product detail pages inject Schema.org `Person` and `Product` JSON-LD into the document head using their already-loaded fields; product offers/pricing and creator identity URLs are omitted because those values are not currently sourced. This data is client-injected and has not been inspected in a browser or validated for rich-result eligibility. The production build script `scripts/generate-sitemap.mjs` uses the same optional origin and public Supabase settings to fetch published creator/product slugs and generate `dist/sitemap.xml`; it writes a basic `dist/robots.txt` and includes a Sitemap directive only when sitemap generation succeeds. Without a valid origin or complete public Supabase configuration, the sitemap is skipped and robots has no Sitemap directive. This is a snapshot: new published slugs enter the sitemap after the next build/deploy. Configured output and live sitemap contents have not been verified. Prerendering remains TODO. `render.yaml` defines a Render static site with the npm build, `dist` publish directory, catch-all SPA rewrite to `/index.html`, Node 22.12.0, and unset public build variables. The blueprint has not been deployed or validated by Render. There is no explicit cache policy; the app relies on browser/Supabase defaults and requests 20 entries per directory page and at most 12 search results per entity type. No image assets are requested in current cards.
+The site is client-rendered and built as static assets by Vite. Route titles/descriptions and canonical links are injected in the browser. Creator and product details add Schema.org JSON-LD. Search-engine output and rich-result eligibility remain unverified. `scripts/generate-sitemap.mjs` fetches published creator/product slugs and writes `dist/sitemap.xml` only when a valid origin and public Supabase settings are available; it writes `dist/robots.txt` and includes a Sitemap directive on successful generation. Sitemap content is a build-time snapshot. The ignored local `.env.local` sets `VITE_SITE_URL=http://localhost:5173`; this is a test origin only and is a production blocker until replaced with the chosen domain. `render.yaml` defines the static site, build, `dist` publish directory, SPA rewrite, Node 22.12.0, and unset public build variables. Render has not deployed or validated the blueprint. Feedback is also client-rendered at `/feedback`; its dedicated SQL migration creates a message-only table with insert-only public access and no public read permission. The migration remains unapplied. No explicit cache policy exists; directories request 20 rows per page and cross-search at most 12 per entity type.
 
-## 7. Affiliate links and tracking
+## 7. Affiliate links and creator-gear evidence
 
-Affiliate URLs, retailer destinations, disclosure, outbound-link safety, and click tracking are not implemented. Before exposing those fields, verify schema and public eligibility, validate allowed protocols, use safe external-link attributes, add a clear disclosure, and decide whether tracking is permitted and privacy-compatible. No claim about live availability or functioning links is made.
+The public app requests `affiliate_links` by product IDs with `status = active`, then resolves retailer names from `retailers`. Since the product IDs come from published products associated through active `creator_gear`, only these eligible rows are rendered. Links must parse as HTTPS and have no embedded username/password; rendered anchors use `rel="sponsored nofollow noopener noreferrer"` and open separately. The UI shows retailer buttons and a commission disclosure; it displays no price or tracking ID. Creator profiles also show the association's verification status, whether a source reference is present, and its last-verified date. Internal association notes are never selected. The `source_id` field's target table and public source-link fields are not yet confirmed, so the UI does not expose source IDs or source URLs. These query fields and RLS permissions have not been verified on the live project. There is no click tracking.
 
-## 8. Testing and verification strategy
+## 8. Visitor feedback
 
-Implemented package scripts: `npm run build` runs TypeScript project builds, Vite production build, and conditional sitemap generation; `npm run lint` runs Oxlint; `npm run dev` starts Vite; `npm run preview` previews `dist`. The Render Blueprint YAML parsed successfully and its expected service, build, publish, rewrite, and environment-variable fields were checked, but it has not been submitted to Render. The build and linter passed after the initial setup, profile routes, pagination/search, keyboard-accessibility, canonical-link updates, conditional sitemap generation, structured data, and search-pattern escaping. The latest production build emitted `dist/index.html`, CSS, and JavaScript bundle; missing-origin sitemap skip behavior was also observed. Read-only live Supabase REST checks were performed on 2026-10-13: creator/product/association selected fields, published/active filters, and the product-type relation each returned HTTP 200 with one sampled row; values were not inspected. This is query-shape/effective-access evidence, not an RLS policy audit. A local browser smoke check rendered creator and gear directories and a published creator detail route. Creator-directory searches for `%`, `_`, and `\\`, gear-directory search for `%`, and cross-search for `%` returned no broadened results against current published data. The browser interface did not expose document-head JSON-LD contents. Production route refreshes/deployment were not tested. Future verification should include anonymous public-data isolation, draft exclusion, relationship query behavior, error/empty states, direct route refreshes, accessibility, inspecting structured data, and production route smoke checks.
+`/feedback` collects only a message (10–2,000 characters) and the current route path; it has no email field. A hidden honeypot catches simple bots. `supabase/migrations/20261025_create_public_feedback.sql` creates `creatorgear_public_feedback`, enables RLS, revokes broad table access, grants only insert on `message`/`page_path`, and installs a length/path-limited insert policy for `anon` and `authenticated`. The migration is prepared but not applied; the UI displays a generic failure until the table and policy exist. It grants no public select/update/delete. A honeypot is not full rate limiting; add abuse controls if spam appears.
 
-## 9. Architecture decisions (ADR)
+## 9. Testing and verification strategy
+
+Implemented package scripts: `npm run build` runs TypeScript project builds, Vite production build, and conditional sitemap generation; `npm run lint` runs Oxlint; `npm run dev` starts Vite; `npm run preview` previews `dist`. The Render Blueprint YAML parsed successfully but has not been submitted to Render. Build and lint pass after affiliate/evidence and feedback UI changes. Local browser checks have covered directory/profile routes and literal search wildcards. The new affiliate/evidence requests, feedback insert, migration, and RLS policies remain unverified; a read-only live schema probe was blocked by network restrictions. The browser interface could not inspect document-head JSON-LD contents. Build checks override the local test origin to blank so generated assets do not contain localhost URLs. Future verification should include anonymous public-data isolation, draft exclusion, affiliate eligibility, evidence fields, feedback insert-only behavior, site-origin sitemap output, error/empty states, accessibility, structured data, and production routes.
+
+## 10. Architecture decisions (ADR)
 
 ### ADR-001 — Separate public website
 - **Date:** 2026-10-10
@@ -170,20 +174,39 @@ Implemented package scripts: `npm run build` runs TypeScript project builds, Vit
 - **Reasoning:** Makes the intended setup reviewable and repeatable without inventing an account, domain, or credentials.
 - **Consequences:** The Blueprint still needs a connected repository, configured public values, an assigned/chosen origin, and a successful Render deploy. Build-time sitemap/canonical features remain off until the origin is set.
 - **Status:** Prepared; not deployed or verified on Render.
-## 10. Risks, debt, and roadmap
+
+### ADR-011 — Display eligible affiliate links and limited gear evidence
+- **Date:** 2026-10-25
+- **Context:** Visitors need gear associated with a creator and a safe way to buy it, plus a clue why the gear is listed.
+- **Decision:** Request active affiliate links for published products attached through active creator-gear rows; render HTTPS destinations with retailer names and a commission disclosure. Show verification status, source-presence, and last-checked date, without prices, tracking IDs, or internal notes.
+- **Alternatives considered:** Expose every stored URL; display no evidence; publish internal notes or tracking data.
+- **Reasoning:** Matches the buy-link-only requirement and gives visitors a visible signal of data quality.
+- **Consequences:** Live fields and RLS permissions need verification. Source table fields are unknown, so source IDs and URLs are not displayed. Non-HTTPS links are omitted.
+- **Status:** Implemented in UI; live query and policy behavior unverified.
+
+### ADR-012 — Collect message-only feedback with insert-only permissions
+- **Date:** 2026-10-25
+- **Context:** Visitors need a route to report issues without accounts or unnecessary personal data collection.
+- **Decision:** Add `/feedback` with a message field and route path; prepare a dedicated table that grants constrained insert-only access and no public reads.
+- **Alternatives considered:** Collect email addresses; send to an unconfigured mailbox; grant visitors read access to submitted feedback.
+- **Reasoning:** Keeps the form simple and limits public access to the minimum needed for submission.
+- **Consequences:** The SQL migration must be reviewed and run by an authorized database operator before submissions work. The honeypot is basic spam protection, not rate limiting.
+- **Status:** UI/migration prepared; SQL and submission not verified.
+
+## 11. Risks, debt, and roadmap
 
 1. **Blocking release risk:** Sampled REST query shapes work, but RLS enabled state, policy/grant configuration, and unpublished-record isolation remain unverified.
 2. Run `supabase/audit_public_access.sql` through an authorized Supabase SQL session and review the result before launch.
 3. Define publication eligibility for creator/product associations and affiliate links; verify draft isolation.
-4. Decide safe affiliate-link presentation, disclosure, and any tracking.
+4. Verify public affiliate-link RLS, source/evidence fields, and retailer access; apply the feedback migration and test insert-only behavior.
 5. Measure pagination and cross-search query performance using realistic data volumes.
 6. Choose prerendering strategy; validate configured canonical, sitemap, robots, and JSON-LD output.
 7. Perform accessibility, responsive, performance, and browser verification.
-8. Configure Render, rewrite, environment settings, HTTPS, custom domain, rollback, and production smoke checks.
+8. Replace the localhost test origin after buying/choosing the domain, configure Render, HTTPS, rollback, and production smoke checks.
 9. Decide on analytics and privacy obligations.
 
 
-## 11. Current implementation checklist
+## 12. Current implementation checklist
 
 - [x] Separate static app foundation and routes.
 - [x] Published-only creator and product list query intent.
@@ -201,9 +224,13 @@ Implemented package scripts: `npm run build` runs TypeScript project builds, Vit
 - [x] Client-side Schema.org JSON-LD for loaded creator and product detail pages; browser output and rich-result eligibility pending verification.
 - [x] Escape wildcard characters in directory and cross-search input; creator `%`, `_`, and backslash, gear `%`, and cross-search `%` checks passed against current live data.
 - [x] Prepared Render static-site Blueprint; Render account setup and deployment remain pending.
+- [x] Added active affiliate-link display, safe HTTPS links, affiliate disclosure, and limited evidence fields; live schema/RLS verification remains pending.
+- [x] Added message-only feedback form and insert-only SQL migration; migration and form submission remain unverified.
+- [ ] Replace `http://localhost:5173` test origin with the purchased public domain before production.
 - [ ] Set site origin and validate canonicals, sitemap, robots, and JSON-LD; complete SEO validation.
 - [ ] Rebuild/redeploy after published creator or product slug changes to refresh the sitemap snapshot.
-- [ ] Affiliate features.
+- [ ] Verify affiliate and evidence queries against live schema and policies.
+- [ ] Apply feedback migration and test that public roles can insert but cannot read feedback.
 - [ ] Render deployment and production verification.
 
 

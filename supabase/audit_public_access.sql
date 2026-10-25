@@ -14,7 +14,7 @@ where n.nspname = 'public'
   and c.relkind in ('r', 'p')
   and c.relname = any (array[
     'creators', 'products', 'creator_gear', 'product_types',
-    'affiliate_links', 'retailers'
+    'affiliate_links', 'retailers', 'creatorgear_public_feedback'
   ]::name[])
 order by c.relname;
 
@@ -32,7 +32,7 @@ from pg_catalog.pg_policies
 where schemaname = 'public'
   and tablename = any (array[
     'creators', 'products', 'creator_gear', 'product_types',
-    'affiliate_links', 'retailers'
+    'affiliate_links', 'retailers', 'creatorgear_public_feedback'
   ])
 order by tablename, policyname;
 
@@ -53,7 +53,7 @@ from information_schema.table_privileges
 where table_schema = 'public'
   and table_name = any (array[
     'creators', 'products', 'creator_gear', 'product_types',
-    'affiliate_links', 'retailers'
+    'affiliate_links', 'retailers', 'creatorgear_public_feedback'
   ])
   and grantee in ('anon', 'authenticated', 'service_role', 'PUBLIC')
 order by table_name, grantee, privilege_type;
@@ -69,7 +69,7 @@ from information_schema.column_privileges
 where table_schema = 'public'
   and table_name = any (array[
     'creators', 'products', 'creator_gear', 'product_types',
-    'affiliate_links', 'retailers'
+    'affiliate_links', 'retailers', 'creatorgear_public_feedback'
   ])
   and grantee in ('anon', 'authenticated', 'service_role', 'PUBLIC')
 order by table_name, grantee, column_name, privilege_type;

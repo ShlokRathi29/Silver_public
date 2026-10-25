@@ -6,7 +6,7 @@ const root = process.cwd()
 const env = { ...loadEnv('production', root, ''), ...process.env }
 const siteOriginValue = env.VITE_SITE_URL?.trim() ?? ''
 const supabaseUrl = env.VITE_SUPABASE_URL?.trim() ?? ''
-const anonKey = env.VITE_SUPABASE_ANON_KEY?.trim() ?? ''
+const anonKey = env.VITE_SUPABASE_PUBLISHABLE_KEY?.trim() || env.VITE_SUPABASE_ANON_KEY?.trim() || ''
 const outputDirectory = resolve(root, 'dist')
 
 function parseSiteOrigin(value) {

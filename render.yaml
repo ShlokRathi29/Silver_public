@@ -13,7 +13,7 @@ services:
         value: 22.12.0
       - key: VITE_SUPABASE_URL
         sync: false
-      - key: VITE_SUPABASE_ANON_KEY
+      - key: VITE_SUPABASE_PUBLISHABLE_KEY
         sync: false
       - key: VITE_SITE_URL
         sync: false
