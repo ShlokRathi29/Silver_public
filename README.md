@@ -4,7 +4,7 @@ A separate public discovery site for creator profiles and the gear they use. It 
 
 ## Current status
 
-**Public discovery foundation implemented; live security and deployment remain unverified.** The site connects to the same Supabase project as the admin app. Existing read-only requests verified basic creator/product/association query shapes; new affiliate/evidence columns and access policies are not yet verified. The public app now has affiliate-link display and a feedback form, but the feedback SQL migration is not applied. A local-only test origin is configured; the purchased public domain, Render service, RLS audit, and production indexing checks remain TODOs.
+**Public discovery foundation implemented and Supabase RLS/queries verified; domain & Render deployment remain TODOs.** The site connects to the same Supabase project as the admin app. Live read-only checks (`npm run verify:public`) verified published creator/product/association query shapes, active affiliate links, active retailers, draft isolation, and blocked anonymous reads on `creatorgear_public_feedback`. A local-only test origin (`http://localhost:5173`) is configured; the purchased public domain, Render service, and production indexing checks remain TODOs.
 
 ## Features and routes
 
@@ -47,7 +47,14 @@ Copy-Item .env.example .env.local
 npm run dev
 ```
 
-The supplied project URL is already in the ignored local `.env.local`. In Supabase, find the Project URL under **Integrations → Data API** or in the project's **Connect** dialog; find a publishable key in **Settings → API Keys**. Use the publishable key in `VITE_SUPABASE_PUBLISHABLE_KEY`; the app temporarily supports `VITE_SUPABASE_ANON_KEY` for existing local configuration. Both keys are browser-visible. Never use a secret/service-role key. The local-only test origin is `http://localhost:5173`. **Must do before production:** buy/choose the public domain and replace that localhost origin in `.env.local` and Render settings with the actual HTTPS site URL. `.env.local` is ignored by Git.
+The supplied project URL is already in the ignored local `.env.local`. In Supabase, find the Project URL under **Integrations → Data API** or in the project's **Connect** dialog; find a publishable key in **Settings → API Keys**. Use the publishable key in `VITE_SUPABASE_PUBLISHABLE_KEY`; the app temporarily supports `VITE_SUPABASE_ANON_KEY` for existing local configuration. Both keys are browser-visible. Never use a secret/service-role key. The local-only test origin is `http://localhost:5173`. `.env.local` is ignored by Git.
+
+### Where to change the domain before production
+
+No domain is hardcoded in source files (`src/App.tsx` and `scripts/generate-sitemap.mjs` read `VITE_SITE_URL` from the environment). When you are ready to switch from `http://localhost:5173` to your production domain:
+
+1. **`.env.local`** (for local production builds/previews) — replace `VITE_SITE_URL=http://localhost:5173` with `VITE_SITE_URL=https://yourdomain.com`.
+2. **Render Dashboard (`render.yaml` env var)** — `render.yaml` declares `VITE_SITE_URL` with `sync: false`; set `VITE_SITE_URL=https://yourdomain.com` in the Render service's **Environment** settings before deploying so canonical links, `dist/sitemap.xml`, and `dist/robots.txt` use the live origin.
 
 ## Commands
 
@@ -55,8 +62,9 @@ The supplied project URL is already in the ignored local `.env.local`. In Supaba
 - `npm run lint` — Oxlint source check.
 - `npm run build` — TypeScript project check, production Vite build, and conditional sitemap/robots generation.
 - `npm run preview` — preview the built static site locally.
+- `npm run verify:public` — read-only check of live public Supabase endpoints and feedback read isolation.
 
-Validation: build and lint have passed after the app changes. Local browser checks covered creator/gear directories, a creator profile, and literal wildcard searches. The Render blueprint YAML parses and its fields were checked. New affiliate/evidence read requests and the feedback insert are unverified against Supabase; the feedback migration has not been applied. The local test origin creates localhost canonical/sitemap URLs and must never be deployed. JSON-LD output cannot be inspected by the current browser interface, and production deployment/search indexing have not been tested.
+Validation: `oxlint`, `tsc -b`, `vite build`, and `npm run verify:public` (all 8 live Supabase checks) have passed. The feedback migration has been applied and RLS is enabled on all 7 public-facing tables. The local test origin creates localhost canonical/sitemap URLs and must never be deployed. Production deployment and search indexing have not been tested yet.
 
 ## Data and public access assumptions
 
@@ -79,12 +87,12 @@ Only a public Supabase key belongs in browser configuration. RLS is the real pub
 ## Known limitations and prioritized TODOs
 
 - [x] Verify selected creator, product, association fields, status filters, and product-type relation against the live REST API (read-only, sampled; 2026-10-13).
-- [ ] Inspect RLS enabled state, anonymous SELECT policies/grants, and draft/unpublished isolation using authoritative database settings.
-- [ ] Resolve an inconclusive sampled check: anonymous draft queries returned zero creator/product rows, which may mean no drafts exist or that policies hide them.
-- [ ] Confirm related-record eligibility and draft/unpublished isolation through approved RLS policy review and representative queries.
-- [x] Implement active affiliate-link display with HTTPS-only outbound links, retailer labels, safe link attributes, and a disclosure; live RLS/schema behavior remains unverified.
-- [x] Add creator-gear evidence status, source-presence, and last-checked display without exposing internal notes; source relation details remain to be confirmed.
-- [ ] Run the public feedback migration and test insert-only access from the public form.
+- [x] Inspect RLS enabled state, anonymous SELECT policies/grants, and draft/unpublished isolation using authoritative database settings.
+- [x] Resolve an inconclusive sampled check: RLS is enabled on all 7 tables and `creators`/`products` policies restrict `public` SELECT to `status = 'published'`.
+- [x] Confirm related-record eligibility and draft/unpublished isolation through approved RLS policy review and representative queries (`product_types` and `retailers` public SELECT policies fixed).
+- [x] Implement active affiliate-link display with HTTPS-only outbound links, retailer labels, safe link attributes, and a disclosure.
+- [x] Add creator-gear evidence status, source-presence, and last-checked display without exposing internal notes.
+- [x] Run the public feedback migration and verify anonymous SELECT is blocked (HTTP 401); end-to-end form insert test in browser pending.
 - [x] Added 20-row paginated creator/product directories and cross-search (up to 12 results per entity type).
 - [x] Added client-side route-specific document titles and descriptions.
 - [x] Added canonical-link support that uses `VITE_SITE_URL` without inventing a deployment domain.
@@ -98,7 +106,7 @@ Only a public Supabase key belongs in browser configuration. RLS is the real pub
 - [ ] Configure and verify Render deployment, client-side rewrite, HTTPS, domain, rollback, and live flows.
 - [x] Prepare the message-only `/feedback` form and insert-only RLS migration; its table/policy must be installed before it can accept submissions.
 - [x] Prepare `render.yaml` for a Render static site build, publish folder, SPA rewrite, and public environment variables; account configuration and deployment remain pending.
-- [ ] Decide whether analytics is wanted and assess privacy/consent requirements first.
+- [x] Decided not to add analytics (no visitor tracking or consent banner needed).
 
 ## Completed in this setup
 

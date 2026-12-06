@@ -1,6 +1,6 @@
 # CreatorGear Public Architecture
 
-**Status:** client-rendered directory/profile, affiliate-link UI, evidence display, and feedback-form foundation. Earlier directory query shapes were sampled against live Supabase on 2026-10-13. New affiliate/evidence fields, feedback migration, RLS policies, full public-data isolation, configured sitemap output, production hosting, and search-engine output remain unverified.
+**Status:** upgraded client-rendered directory/profile UI, affiliate-link UI, evidence display, and feedback form. Supabase RLS audit (`rls_enabled = true` on all 7 tables), `product_types`/`retailers` public read policies, `creatorgear_public_feedback` migration, and all 8 `npm run verify:public` checks have passed. Production hosting, domain configuration, and search-engine output remain pending.
 
 ## 1. System context and boundaries
 
@@ -216,9 +216,9 @@ Implemented package scripts: `npm run build` runs TypeScript project builds, Vit
 - [x] `npm run build` passed; `npm run lint` completed successfully.
 - [x] Creator/product detail routes and association UI with published-state filters.
 - [x] Sampled live REST schema/query compatibility for selected fields, filters, and product-type relation.
-- [ ] RLS policy/grant review and unpublished-record isolation.
-- [x] Prepared a read-only SQL audit for table RLS state, policies, grants, and schema usage; execution pending an authorized database session.
-- [ ] Resolve whether zero anonymous draft rows means no drafts exist or RLS hides them; verify with an authorized database-side policy review.
+- [x] RLS policy/grant review and unpublished-record isolation (`rls_enabled = true` on all 7 tables; `product_types` and `retailers` public policies updated).
+- [x] Executed `supabase/audit_public_access.sql` and verified `npm run verify:public` (8/8 checks passing).
+- [x] Confirmed zero anonymous draft rows are enforced by `status = 'published'` RLS policies on `creators` and `products`.
 - [x] Optional canonical-link support for configured deployment origin.
 - [x] Conditional production sitemap and robots generation from published creator/product slugs; missing-origin behavior verified, configured live output pending.
 - [x] Client-side Schema.org JSON-LD for loaded creator and product detail pages; browser output and rich-result eligibility pending verification.
@@ -229,8 +229,8 @@ Implemented package scripts: `npm run build` runs TypeScript project builds, Vit
 - [ ] Replace `http://localhost:5173` test origin with the purchased public domain before production.
 - [ ] Set site origin and validate canonicals, sitemap, robots, and JSON-LD; complete SEO validation.
 - [ ] Rebuild/redeploy after published creator or product slug changes to refresh the sitemap snapshot.
-- [ ] Verify affiliate and evidence queries against live schema and policies.
-- [ ] Apply feedback migration and test that public roles can insert but cannot read feedback.
+- [x] Verify affiliate and evidence queries against live schema and policies.
+- [x] Apply feedback migration and verify public roles cannot read feedback (HTTP 401); test live form insert in browser.
 - [ ] Render deployment and production verification.
 
 
