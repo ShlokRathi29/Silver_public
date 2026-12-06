@@ -58,17 +58,57 @@ export default function FeedbackPage() {
     unconfigured: 'Feedback is unavailable until the database connection is configured.',
   }[state];
 
-  return <main id="main-content" className="content">
-    <p className="eyebrow">HELP US IMPROVE</p>
-    <h1>Send feedback</h1>
-    <p className="detail-copy">Tell us what was useful, what was missing, or what we should fix. We store your message and the page you were viewing; no email address is collected.</p>
-    <form className="feedback-form" onSubmit={submit}>
-      <label htmlFor="feedback-message">Your feedback</label>
-      <textarea id="feedback-message" name="message" value={message} onChange={(event) => setMessage(event.target.value)} minLength={10} maxLength={2000} required rows={7} placeholder="Share a suggestion or report a problem…" />
-      <span className="result-count">10–2,000 characters. Please don’t include passwords or private information.</span>
-      <label className="feedback-honeypot" aria-hidden="true">Leave this field empty<input tabIndex={-1} autoComplete="off" value={website} onChange={(event) => setWebsite(event.target.value)} /></label>
-      <button type="submit" disabled={state === 'submitting'}>{state === 'submitting' ? 'Sending…' : 'Send feedback'}</button>
-      <p className={state === 'error' || state === 'unconfigured' ? 'notice' : 'feedback-status'} role={state === 'error' || state === 'unconfigured' ? 'alert' : 'status'} aria-live="polite">{statusText}</p>
-    </form>
-  </main>;
+  return (
+    <main id="main-content" className="content">
+      <div className="page-head">
+        <p className="eyebrow">HELP US IMPROVE</p>
+        <h1>Send feedback</h1>
+        <p className="page-subtitle">
+          Tell us what was useful, what was missing, or what we should fix. We store your message and the page you were viewing; no email address is collected.
+        </p>
+      </div>
+
+      <section className="feedback-card" aria-label="Feedback form">
+        <form className="feedback-form" onSubmit={submit}>
+          <label htmlFor="feedback-message">Your feedback</label>
+          <textarea
+            id="feedback-message"
+            name="message"
+            value={message}
+            onChange={(event) => setMessage(event.target.value)}
+            minLength={10}
+            maxLength={2000}
+            required
+            rows={7}
+            placeholder="Share a suggestion or report a problem…"
+          />
+          <div className="feedback-meta-row">
+            <span>10–2,000 characters. Please don’t include passwords or private information.</span>
+            <span>{message.length} / 2,000</span>
+          </div>
+          <label className="feedback-honeypot" aria-hidden="true">
+            Leave this field empty
+            <input
+              tabIndex={-1}
+              autoComplete="off"
+              value={website}
+              onChange={(event) => setWebsite(event.target.value)}
+            />
+          </label>
+          <button className="button" type="submit" disabled={state === 'submitting'}>
+            {state === 'submitting' ? 'Sending…' : 'Send feedback'}
+          </button>
+          {statusText && (
+            <p
+              className={state === 'error' || state === 'unconfigured' ? 'notice' : 'feedback-status'}
+              role={state === 'error' || state === 'unconfigured' ? 'alert' : 'status'}
+              aria-live="polite"
+            >
+              {statusText}
+            </p>
+          )}
+        </form>
+      </section>
+    </main>
+  );
 }
