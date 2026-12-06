@@ -658,8 +658,9 @@ const loadPublicAffiliateLinks = async (productIds: string[]): Promise<Record<st
   const { data: retailers, error: retailerError } = retailerIds.length
     ? await supabase.from('retailers').select('id,name').in('id', retailerIds)
     : { data: [], error: null };
-  if (retailerError) throw retailerError;
-  const retailerNames = new Map((retailers ?? []).map((retailer) => [retailer.id as string, retailer.name as string]));
+  const retailerNames = new Map(
+    !retailerError ? (retailers ?? []).map((retailer) => [retailer.id as string, retailer.name as string]) : [],
+  );
   return (rows ?? []).reduce<Record<string, PublicAffiliateLink[]>>((result, row) => {
     const productId = row.product_id as string;
     const link: PublicAffiliateLink = {
