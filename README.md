@@ -132,6 +132,11 @@ Only a public Supabase key belongs in browser configuration. RLS is the real pub
 
 See [ARCHITECTURE.md](ARCHITECTURE.md) for data flow, security boundaries, decisions, risks, and architectural roadmap.
 
+# For feedback on supabase sql editor
+-- Feeadback
+select id, message, page_path, created_at
+from public.creatorgear_public_feedback
+order by created_at desc;
 
 
 
