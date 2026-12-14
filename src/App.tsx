@@ -1,12 +1,15 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, NavLink, Route, Routes, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import type { Creator, Product } from './types';
 import { isSupabaseConfigured, supabase } from './lib/supabase';
-import FeedbackPage from './FeedbackPage';
+import { Breadcrumbs, getSiteOrigin, usePageMetadata, useStructuredData } from './lib/seo';
 import './style.css';
+
+const FeedbackPage = lazy(() => import('./FeedbackPage'));
 
 const PAGE_SIZE = 20;
 const SEARCH_LIMIT = 12;
+const HOME_PREVIEW_LIMIT = 4;
 type PageState = 'loading' | 'ready' | 'error' | 'unconfigured' | 'missing';
 type CreatorGear = {
   product_id: string;
@@ -57,55 +60,12 @@ function ProductImage({ src, alt, className }: { src: string | null | undefined;
       {safeSrc && !failed ? (
         <img src={safeSrc} alt={alt} loading="lazy" onError={() => setFailed(true)} />
       ) : (
-        <span className="product-thumb-placeholder">Gear</span>
+        <span className="product-thumb-placeholder" aria-hidden="true">
+          Gear
+        </span>
       )}
     </div>
   );
-}
-
-function usePageMetadata(title: string, description: string, canonicalPath?: string) {
-  useEffect(() => {
-    document.title = title;
-    let meta = document.querySelector<HTMLMetaElement>('meta[name="description"]');
-    if (!meta) {
-      meta = document.createElement('meta');
-      meta.name = 'description';
-      document.head.append(meta);
-    }
-    meta.content = description;
-    let canonical = document.querySelector<HTMLLinkElement>('link[rel="canonical"]');
-    const siteUrl = import.meta.env.VITE_SITE_URL?.trim();
-    if (siteUrl && canonicalPath) {
-      try {
-        const origin = new URL(siteUrl);
-        if (origin.protocol !== 'https:' && origin.protocol !== 'http:') throw new Error('Unsupported canonical URL protocol');
-        if (!canonical) {
-          canonical = document.createElement('link');
-          canonical.rel = 'canonical';
-          document.head.append(canonical);
-        }
-        canonical.href = new URL(canonicalPath, origin.origin).href;
-      } catch {
-        canonical?.remove();
-      }
-    } else {
-      canonical?.remove();
-    }
-  }, [title, description, canonicalPath]);
-}
-
-function useStructuredData(id: string, data: Record<string, unknown> | null) {
-  useEffect(() => {
-    const existing = document.getElementById(id);
-    existing?.remove();
-    if (!data) return;
-    const script = document.createElement('script');
-    script.id = id;
-    script.type = 'application/ld+json';
-    script.textContent = JSON.stringify(data).replaceAll('<', '\\u003c');
-    document.head.append(script);
-    return () => script.remove();
-  }, [id, data]);
 }
 
 function SiteHeader() {
@@ -145,44 +105,202 @@ function SiteHeader() {
 }
 
 function Home() {
-  usePageMetadata('CreatorGear — Discover creator gear', 'Discover the gear used by creators.', '/');
+  const navigate = useNavigate();
+  const [heroQuery, setHeroQuery] = useState('');
+  const [featuredCreators, setFeaturedCreators] = useState<Creator[]>([]);
+  const [featuredProducts, setFeaturedProducts] = useState<Product[]>([]);
+  const [previewState, setPreviewState] = useState<'loading' | 'ready'>('loading');
+
+  const origin = getSiteOrigin();
+
+  usePageMetadata(
+    'CreatorGear — Discover creator gear',
+    'Explore the cameras, microphones, lighting, and studio gear used by published creators.',
+    '/',
+  );
+
+  useStructuredData(
+    'website-structured-data',
+    origin
+      ? {
+        '@context': 'https://schema.org',
+        '@type': 'WebSite',
+        name: 'CreatorGear',
+        url: origin,
+        potentialAction: {
+          '@type': 'SearchAction',
+          target: `${origin}/search?q={search_term_string}`,
+          'query-input': 'required name=search_term_string',
+        },
+      }
+      : null,
+  );
+
+  useStructuredData(
+    'organization-structured-data',
+    origin
+      ? {
+        '@context': 'https://schema.org',
+        '@type': 'Organization',
+        name: 'CreatorGear',
+        url: origin,
+        logo: `${origin}/favicon.svg`,
+      }
+      : null,
+  );
+
+  useEffect(() => {
+    let alive = true;
+    if (!isSupabaseConfigured || !supabase) {
+      setPreviewState('ready');
+      return () => {
+        alive = false;
+      };
+    }
+    Promise.all([
+      supabase
+        .from('creators')
+        .select('id,name,slug,bio,country_name,follower_count')
+        .eq('status', 'published')
+        .order('name')
+        .limit(HOME_PREVIEW_LIMIT),
+      supabase
+        .from('products')
+        .select('id,name,slug,description,image_url,product_types(name)')
+        .eq('status', 'published')
+        .order('name')
+        .limit(HOME_PREVIEW_LIMIT),
+    ])
+      .then(([creatorRes, productRes]) => {
+        if (!alive) return;
+        if (!creatorRes.error) setFeaturedCreators((creatorRes.data ?? []) as Creator[]);
+        if (!productRes.error) setFeaturedProducts((productRes.data ?? []) as unknown as Product[]);
+        setPreviewState('ready');
+      })
+      .catch(() => {
+        if (alive) setPreviewState('ready');
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  const submitHeroSearch = (event: FormEvent) => {
+    event.preventDefault();
+    const trimmed = heroQuery.trim();
+    navigate(trimmed ? `/search?q=${encodeURIComponent(trimmed)}` : '/search');
+  };
+
   return (
     <main id="main-content">
       <section className="hero-wrap">
         <div className="hero">
-          <span className="hero-badge">CreatorGear Directory</span>
+          <p className="eyebrow">CREATORGEAR DIRECTORY</p>
           <h1>Discover the gear behind the creators you follow.</h1>
           <p className="hero-lead">
-            Explore verified creator setups, compare the cameras, microphones, and tools they rely on, and jump straight to trusted retailers.
+            Browse verified creator setups, inspect the cameras, microphones, and tools they rely on, and follow direct links to trusted retailers.
           </p>
+
+          <form className="hero-search" onSubmit={submitHeroSearch}>
+            <label className="sr-only" htmlFor="hero-search-input">
+              Search creators or gear
+            </label>
+            <input
+              id="hero-search-input"
+              value={heroQuery}
+              onChange={(event) => setHeroQuery(event.target.value)}
+              placeholder="Search a creator or piece of gear…"
+            />
+            <button className="button" type="submit">
+              Search
+            </button>
+          </form>
+
           <div className="actions">
             <Link className="button" to="/creators">
-              Browse creators
+              Browse all creators
             </Link>
             <Link className="button secondary" to="/products">
-              Explore gear
+              Explore all gear
             </Link>
-            <Link className="button secondary" to="/search">
-              Search directory
-            </Link>
-          </div>
-
-          <div className="hero-pillars">
-            <article className="pillar-card">
-              <h2>Creator setups</h2>
-              <p>Browse published creator profiles and see the exact gear attached to their workflow.</p>
-            </article>
-            <article className="pillar-card">
-              <h2>Verified evidence</h2>
-              <p>Review verification status, source presence, and last-checked dates alongside listed equipment.</p>
-            </article>
-            <article className="pillar-card">
-              <h2>Direct retailer links</h2>
-              <p>Find active HTTPS buy links with clear retailer labels and transparent affiliate disclosure.</p>
-            </article>
           </div>
         </div>
       </section>
+
+      {previewState === 'ready' && (featuredCreators.length > 0 || featuredProducts.length > 0) && (
+        <div className="home-showcase">
+          {featuredCreators.length > 0 && (
+            <section aria-labelledby="home-creators-heading">
+              <div className="related-head">
+                <h2 id="home-creators-heading">Featured creators</h2>
+                <Link className="card-footer-link" to="/creators">
+                  View all creators →
+                </Link>
+              </div>
+              <div className="grid">
+                {featuredCreators.map((creator) => (
+                  <article className="card" key={creator.id}>
+                    <div className="creator-card-head">
+                      <span className="avatar" aria-hidden="true">
+                        {getInitials(creator.name)}
+                      </span>
+                      <div>
+                        <Link className="card-link-title" to={`/creators/${creator.slug}`}>
+                          <h3>{creator.name}</h3>
+                        </Link>
+                        <div className="meta-row" style={{ marginTop: 4 }}>
+                          {creator.country_name && <span className="pill">{creator.country_name}</span>}
+                          {creator.follower_count != null && (
+                            <span className="pill accent">{formatFollowers(creator.follower_count)}</span>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                    {creator.bio && <p className="clamp-2">{creator.bio}</p>}
+                    <Link className="card-footer-link" to={`/creators/${creator.slug}`}>
+                      View setup →
+                    </Link>
+                  </article>
+                ))}
+              </div>
+            </section>
+          )}
+
+          {featuredProducts.length > 0 && (
+            <section aria-labelledby="home-gear-heading">
+              <div className="related-head">
+                <h2 id="home-gear-heading">Featured gear</h2>
+                <Link className="card-footer-link" to="/products">
+                  View all gear →
+                </Link>
+              </div>
+              <div className="grid">
+                {featuredProducts.map((product) => (
+                  <article className="card" key={product.id}>
+                    <ProductImage
+                      src={product.image_url}
+                      alt={`${product.name} product photo`}
+                      className="product-thumb"
+                    />
+                    <Link className="card-link-title" to={`/products/${product.slug}`}>
+                      <h3>{product.name}</h3>
+                    </Link>
+                    {product.product_types?.name && (
+                      <div className="meta-row">
+                        <span className="pill accent">{product.product_types.name}</span>
+                      </div>
+                    )}
+                    {product.description && <p className="clamp-2">{product.description}</p>}
+                    <Link className="card-footer-link" to={`/products/${product.slug}`}>
+                      View gear →
+                    </Link>
+                  </article>
+                ))}
+              </div>
+            </section>
+          )}
+        </div>
+      )}
     </main>
   );
 }
@@ -234,6 +352,7 @@ function Directory<T extends { id: string; slug: string; name: string }>({
 
   return (
     <main id="main-content" className="content">
+      <Breadcrumbs items={[{ label: 'Home', to: '/' }, { label: title }]} />
       <div className="page-head">
         <p className="eyebrow">THE DIRECTORY</p>
         <h1>{title}</h1>
@@ -359,6 +478,14 @@ function LoadState({ state, showSkeleton = false }: { state: PageState; showSkel
     return (
       <div className="empty-state">
         <p>No published listing was found.</p>
+        <div className="meta-row" style={{ justifyContent: 'center' }}>
+          <Link className="button secondary sm" to="/creators">
+            Browse creators
+          </Link>
+          <Link className="button secondary sm" to="/products">
+            Explore gear
+          </Link>
+        </div>
       </div>
     );
   }
@@ -444,6 +571,7 @@ function CrossSearch() {
 
   return (
     <main id="main-content" className="content">
+      <Breadcrumbs items={[{ label: 'Home', to: '/' }, { label: 'Search' }]} />
       <div className="page-head">
         <p className="eyebrow">DISCOVERY</p>
         <h1>Search creators and gear</h1>
@@ -701,12 +829,14 @@ function AffiliateLinks({ links, productName }: { links: PublicAffiliateLink[]; 
 function GearEvidence({ row }: { row: CreatorGear }) {
   const date = row.last_verified_at ? new Date(row.last_verified_at) : null;
   const formattedDate = date && !Number.isNaN(date.getTime()) ? date.toLocaleDateString() : null;
-  if (!row.verification_status && !row.source_id && !formattedDate) return null;
+  const status =
+    row.verification_status && row.verification_status.trim().toLowerCase() !== 'unverified'
+      ? row.verification_status.replaceAll('_', ' ')
+      : null;
+  if (!status && !row.source_id && !formattedDate) return null;
   return (
     <div className="gear-evidence">
-      {row.verification_status && (
-        <span className="pill accent">Verification: {row.verification_status.replaceAll('_', ' ')}</span>
-      )}
+      {status && <span className="pill accent">Verification: {status}</span>}
       {row.source_id && <span className="pill warm">Source recorded</span>}
       {formattedDate && <span className="pill">Last checked: {formattedDate}</span>}
     </div>
@@ -751,21 +881,24 @@ function CreatorDetail() {
   const [gearState, setGearState] = useState<PageState>('loading');
   const [affiliateLinks, setAffiliateLinks] = useState<Record<string, PublicAffiliateLink[]>>({});
   const [affiliateState, setAffiliateState] = useState<AffiliateState>('loading');
+  const origin = getSiteOrigin();
 
   usePageMetadata(
     creator ? `${creator.name} | CreatorGear` : 'Creator profile | CreatorGear',
     creator?.bio || 'Discover the gear used by this creator.',
     creator ? `/creators/${creator.slug}` : undefined,
+    { noindex: state === 'missing', ogType: 'profile' },
   );
   useStructuredData(
     'creator-structured-data',
     creator
       ? {
-          '@context': 'https://schema.org',
-          '@type': 'Person',
-          name: creator.name,
-          ...(creator.bio ? { description: creator.bio } : {}),
-        }
+        '@context': 'https://schema.org',
+        '@type': 'Person',
+        name: creator.name,
+        ...(origin ? { url: `${origin}/creators/${creator.slug}` } : {}),
+        ...(creator.bio ? { description: creator.bio } : {}),
+      }
       : null,
   );
 
@@ -816,9 +949,13 @@ function CreatorDetail() {
 
   return (
     <main id="main-content" className="content">
-      <Link className="back-link" to="/creators">
-        ← All creators
-      </Link>
+      <Breadcrumbs
+        items={[
+          { label: 'Home', to: '/' },
+          { label: 'Creators', to: '/creators' },
+          { label: creator ? creator.name : 'Profile' },
+        ]}
+      />
       <LoadState state={state} />
       {state === 'ready' && creator && (
         <>
@@ -892,23 +1029,27 @@ function ProductDetail() {
   const [creatorsState, setCreatorsState] = useState<PageState>('loading');
   const [affiliateLinks, setAffiliateLinks] = useState<PublicAffiliateLink[]>([]);
   const [affiliateState, setAffiliateState] = useState<AffiliateState>('loading');
+  const origin = getSiteOrigin();
+  const safeImage = safeHttpsUrl(product?.image_url);
 
   usePageMetadata(
     product ? `${product.name} | CreatorGear` : 'Gear details | CreatorGear',
     product?.description || 'Discover creators who use this gear.',
     product ? `/products/${product.slug}` : undefined,
+    { noindex: state === 'missing', image: safeImage },
   );
   useStructuredData(
     'product-structured-data',
     product
       ? {
-          '@context': 'https://schema.org',
-          '@type': 'Product',
-          name: product.name,
-          ...(product.description ? { description: product.description } : {}),
-          ...(product.image_url ? { image: product.image_url } : {}),
-          ...(product.product_types?.name ? { category: product.product_types.name } : {}),
-        }
+        '@context': 'https://schema.org',
+        '@type': 'Product',
+        name: product.name,
+        ...(origin ? { url: `${origin}/products/${product.slug}` } : {}),
+        ...(product.description ? { description: product.description } : {}),
+        ...(safeImage ? { image: safeImage } : {}),
+        ...(product.product_types?.name ? { category: product.product_types.name } : {}),
+      }
       : null,
   );
 
@@ -955,20 +1096,27 @@ function ProductDetail() {
   }, [product]);
 
   const hasSafeAffiliateLinks = affiliateLinks.some((link) => safeHttpsUrl(link.affiliate_url));
-  const hasSafeImage = Boolean(safeHttpsUrl(product?.image_url));
 
   return (
     <main id="main-content" className="content">
-      <Link className="back-link" to="/products">
-        ← All gear
-      </Link>
+      <Breadcrumbs
+        items={[
+          { label: 'Home', to: '/' },
+          { label: 'Gear', to: '/products' },
+          { label: product ? product.name : 'Details' },
+        ]}
+      />
       <LoadState state={state} />
       {state === 'ready' && product && (
         <>
           <section className="detail-hero">
-            <div className={hasSafeImage ? 'detail-hero-grid has-media' : 'detail-hero-grid'}>
-              {hasSafeImage && (
-                <ProductImage src={product.image_url} alt={product.name} className="detail-product-media" />
+            <div className={safeImage ? 'detail-hero-grid has-media' : 'detail-hero-grid'}>
+              {safeImage && (
+                <ProductImage
+                  src={product.image_url}
+                  alt={`${product.name} product photo`}
+                  className="detail-product-media"
+                />
               )}
               <div>
                 <p className="eyebrow">GEAR DETAILS</p>
@@ -1044,17 +1192,33 @@ function ProductDetail() {
 }
 
 function NotFound() {
-  usePageMetadata('Page not found | CreatorGear', 'The requested page could not be found.');
+  usePageMetadata('Page not found | CreatorGear', 'The requested page could not be found on CreatorGear.', undefined, {
+    noindex: true,
+  });
   return (
     <main id="main-content" className="content">
-      <div className="empty-state">
-        <p className="eyebrow">404</p>
-        <h1>Page not found</h1>
-        <p>The page you’re looking for doesn’t exist or may have moved.</p>
-        <Link className="button sm" to="/">
-          Return home
-        </Link>
-      </div>
+      <Breadcrumbs items={[{ label: 'Home', to: '/' }, { label: 'Page not found' }]} />
+      <section className="not-found-card">
+        <p className="eyebrow">404 · NOT FOUND</p>
+        <h1>We couldn’t find that page</h1>
+        <p>
+          The creator, product, or page you requested may have moved or is not published. Try searching the directory or browsing all listings below.
+        </p>
+        <div className="meta-row">
+          <Link className="button sm" to="/">
+            Return home
+          </Link>
+          <Link className="button secondary sm" to="/creators">
+            Browse creators
+          </Link>
+          <Link className="button secondary sm" to="/products">
+            Explore gear
+          </Link>
+          <Link className="button secondary sm" to="/search">
+            Search directory
+          </Link>
+        </div>
+      </section>
     </main>
   );
 }
@@ -1069,7 +1233,20 @@ export default function App() {
       <Routes>
         <Route path="/" element={<Home />} />
         <Route path="/search" element={<CrossSearch />} />
-        <Route path="/feedback" element={<FeedbackPage />} />
+        <Route
+          path="/feedback"
+          element={
+            <Suspense
+              fallback={
+                <main id="main-content" className="content">
+                  <p role="status">Loading…</p>
+                </main>
+              }
+            >
+              <FeedbackPage />
+            </Suspense>
+          }
+        />
         <Route
           path="/creators"
           element={
@@ -1116,7 +1293,11 @@ export default function App() {
               load={loadProducts}
               render={(product) => (
                 <>
-                  <ProductImage src={product.image_url} alt={product.name} className="product-thumb" />
+                  <ProductImage
+                    src={product.image_url}
+                    alt={`${product.name} product photo`}
+                    className="product-thumb"
+                  />
                   <Link className="card-link-title" to={`/products/${product.slug}`}>
                     <h2>{product.name}</h2>
                   </Link>
@@ -1141,6 +1322,7 @@ export default function App() {
         <div className="footer-inner">
           <span>CreatorGear · Gear discovery for curious creators</span>
           <nav className="footer-links" aria-label="Footer navigation">
+            <Link to="/">Home</Link>
             <Link to="/creators">Creators</Link>
             <Link to="/products">Gear</Link>
             <Link to="/search">Search</Link>

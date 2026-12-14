@@ -66,13 +66,35 @@ if (!siteOrigin) {
     `${siteOrigin}/search`,
     `${siteOrigin}/creators`,
     `${siteOrigin}/products`,
+    `${siteOrigin}/feedback`,
     ...creatorSlugs.map((slug) => `${siteOrigin}/creators/${encodeURIComponent(slug)}`),
     ...productSlugs.map((slug) => `${siteOrigin}/products/${encodeURIComponent(slug)}`),
   ]
   const sitemap = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.map((url) => `  <url><loc>${escapeXml(url)}</loc></url>`).join('\n')}\n</urlset>\n`
   await writeFile(resolve(outputDirectory, 'sitemap.xml'), sitemap, 'utf8')
   sitemapAvailable = true
-  console.info(`Generated sitemap with ${urls.length} URLs.`)
+
+  const llmsLines = [
+    '# CreatorGear',
+    '',
+    '> A public directory of creators and the cameras, microphones, lighting, and studio gear they use.',
+    '',
+    '## Main Pages',
+    `- [Home](${siteOrigin}/): Discovery landing page`,
+    `- [Creators](${siteOrigin}/creators): Published creators directory`,
+    `- [Gear](${siteOrigin}/products): Published gear directory`,
+    `- [Search](${siteOrigin}/search): Cross-search creators and gear`,
+    `- [Feedback](${siteOrigin}/feedback): Visitor feedback form`,
+    '',
+    `## Published Creators (${creatorSlugs.length})`,
+    ...creatorSlugs.slice(0, 100).map((slug) => `- ${siteOrigin}/creators/${encodeURIComponent(slug)}`),
+    '',
+    `## Published Gear (${productSlugs.length})`,
+    ...productSlugs.slice(0, 100).map((slug) => `- ${siteOrigin}/products/${encodeURIComponent(slug)}`),
+    '',
+  ]
+  await writeFile(resolve(outputDirectory, 'llms.txt'), llmsLines.join('\n'), 'utf8')
+  console.info(`Generated sitemap and llms.txt with ${urls.length} URLs.`)
 }
 
 const robotsLines = ['User-agent: *', 'Allow: /']

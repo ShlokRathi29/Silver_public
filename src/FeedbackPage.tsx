@@ -1,5 +1,6 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useState, type FormEvent } from 'react';
 import { isSupabaseConfigured, supabase } from './lib/supabase';
+import { Breadcrumbs, usePageMetadata } from './lib/seo';
 
 type FeedbackState = 'idle' | 'submitting' | 'success' | 'error' | 'unconfigured';
 
@@ -8,17 +9,11 @@ export default function FeedbackPage() {
   const [website, setWebsite] = useState('');
   const [state, setState] = useState<FeedbackState>('idle');
 
-  useEffect(() => {
-    document.title = 'Feedback | CreatorGear';
-    let description = document.querySelector<HTMLMetaElement>('meta[name="description"]');
-    if (!description) {
-      description = document.createElement('meta');
-      description.name = 'description';
-      document.head.append(description);
-    }
-    description.content = 'Send feedback to help improve CreatorGear.';
-    document.querySelector<HTMLLinkElement>('link[rel="canonical"]')?.remove();
-  }, []);
+  usePageMetadata(
+    'Send Feedback | CreatorGear',
+    'Report an issue, suggest a creator or product, or share feedback to help improve CreatorGear.',
+    '/feedback',
+  );
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -54,12 +49,13 @@ export default function FeedbackPage() {
     idle: '',
     submitting: 'Sending feedback…',
     success: 'Thanks for helping improve CreatorGear.',
-    error: 'Feedback could not be sent. The feedback service may still need setup; please try again later.',
+    error: 'Feedback could not be sent. Please try again later.',
     unconfigured: 'Feedback is unavailable until the database connection is configured.',
   }[state];
 
   return (
     <main id="main-content" className="content">
+      <Breadcrumbs items={[{ label: 'Home', to: '/' }, { label: 'Feedback' }]} />
       <div className="page-head">
         <p className="eyebrow">HELP US IMPROVE</p>
         <h1>Send feedback</h1>

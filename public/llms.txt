@@ -1,0 +1,13 @@
+# CreatorGear
+
+> A public directory of creators and the cameras, microphones, lighting, and studio gear they use.
+
+## Key Routes
+
+- `/` — Home and discovery overview
+- `/creators` — Paginated directory of published creators
+- `/creators/:slug` — Creator profile, bio, and verified gear list
+- `/products` — Paginated directory of published gear and product types
+- `/products/:slug` — Gear details, retailer links, and creators using the item
+- `/search` — Cross-search across published creators and gear
+- `/feedback` — Visitor feedback submission form
